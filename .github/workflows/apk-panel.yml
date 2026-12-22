@@ -1,0 +1,43 @@
+name: APK panel
+on: workflow_dispatch
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 22}
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: 17}
+      - run: |
+          cat > panel.py << 'PANEL'
+          def t(f, a, b):
+              s = open(f, encoding='utf-8').read()
+              assert a in s, a
+              open(f, 'w', encoding='utf-8').write(s.replace(a, b, 1))
+          m = 'android/src-tauri/gen/android/app/src/main/'
+          for v in ('values', 'values-night'):
+              t(m + 'res/' + v + '/themes.xml', '</style>', '<item name="android:windowIsTranslucent">true</item></style>')
+          k = m + 'java/com/ultron/phone/VoicePlugin.kt'
+          t(k, 'if (i?.action != Intent.ACTION_ASSIST) return', 'val mini = i?.action == Intent.ACTION_ASSIST\n        panel(mini)\n        if (!mini) return')
+          t(k, '    private fun escucharSiAsistente', r'''    private fun panel(mini: Boolean) {
+                  val alto = if (mini) activity.resources.displayMetrics.heightPixels / 2 else -1
+                  activity.window.setGravity(android.view.Gravity.BOTTOM)
+                  activity.window.setLayout(-1, alto)
+                  val css = if (mini) ".ph-top,.ph-ideas,.jv-splash{display:none!important}.ph-core{width:140px!important;flex:none!important;margin:12px auto 0!important}.ph-say{flex:1;min-height:0;overflow:auto}" else ""
+                  val js = "(function(){var s=document.getElementById('mini')||document.head.appendChild(document.createElement('style'));s.id='mini';s.textContent='$css'})()"
+                  for (d in listOf(100L, 700L, 2000L)) web?.postDelayed({ web?.evaluateJavascript(js, null) }, d)
+              }
+
+              override fun onStop() {
+                  panel(false)
+              }
+
+              private fun escucharSiAsistente''')
+          PANEL
+          python3 -c "import yaml;open('a.sh','w').write(yaml.safe_load(open('.github/workflows/apk-asis.yml'))['jobs']['apk']['steps'][3]['run'].replace('bash -e b.sh',''))"
+          bash -e a.sh
+          sed -i 's/^rustup target/python3 panel.py\nrustup target/' b.sh
+          bash -e b.sh
+      - uses: actions/upload-artifact@v7
+        with: {path: ultron.apk, archive: false}
