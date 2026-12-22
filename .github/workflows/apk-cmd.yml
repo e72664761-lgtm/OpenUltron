@@ -1,0 +1,71 @@
+name: APK con comandos
+on: workflow_dispatch
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 22}
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: 17}
+      - run: |
+          cat > cmd.py << 'FIN'
+          def t(f, a, b):
+              s = open(f, encoding='utf-8').read()
+              assert a in s, a
+              open(f, 'w', encoding='utf-8').write(s.replace(a, b, 1))
+          m = 'android/src-tauri/gen/android/app/src/main/'
+          k = m + 'java/com/ultron/phone/VoicePlugin.kt'
+          t(m + 'AndroidManifest.xml', '<queries>', '<queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>')
+          t('frontend/src/pages/UltronPage.tsx', '`Microphone: ${', '`${')
+          t(k, 'import java.util.Locale', 'import java.util.Locale\nimport java.text.Normalizer\nimport android.media.AudioManager\nimport android.view.KeyEvent')
+          t(k, 'heard(results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "")', r'''val dicho = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+          val hecho = orden(dicho)
+          if (hecho == null) heard(dicho) else {
+              answered = true
+              tts?.language = Locale.forLanguageTag(args.lang)
+              tts?.speak(hecho, TextToSpeech.QUEUE_FLUSH, null, "orden")
+              invoke.reject(hecho)
+          }''')
+          t(k, '    @Command\n    fun speak(', r'''    private fun orden(dicho: String): String? {
+              fun limpio(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).filter { it.isLetterOrDigit() || it == ' ' }
+              val t = limpio(dicho).trim().removePrefix("oye ").removePrefix("ultron ")
+              val audio = activity.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
+              val tecla = when (t) {
+                  "play", "pon play", "pon musica", "reproduce", "continua" -> KeyEvent.KEYCODE_MEDIA_PLAY
+                  "pausa", "pon pausa", "para la musica" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                  "siguiente", "siguiente cancion" -> KeyEvent.KEYCODE_MEDIA_NEXT
+                  "anterior", "cancion anterior" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                  else -> 0
+              }
+              if (tecla != 0) {
+                  audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, tecla))
+                  audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, tecla))
+                  return "Listo"
+              }
+              if (t == "sube el volumen" || t == "baja el volumen") {
+                  val dir = if (t.startsWith("sube")) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+                  audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
+                  return "Listo"
+              }
+              if (!t.startsWith("abre ")) return null
+              var nombre = t.removePrefix("abre ").removePrefix("la ").removePrefix("el ").replace(" ", "")
+              if (nombre == "wasap" || nombre == "guasap") nombre = "whatsapp"
+              val pm = activity.packageManager
+              val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+              fun etiqueta(i: android.content.pm.ResolveInfo) = limpio(i.loadLabel(pm).toString()).replace(" ", "")
+              val app = apps.firstOrNull { etiqueta(it) == nombre }
+                  ?: apps.firstOrNull { etiqueta(it).contains(nombre) }
+                  ?: return "No encuentro esa aplicación"
+              activity.startActivity(pm.getLaunchIntentForPackage(app.activityInfo.packageName)!!)
+              return "Abriendo " + app.loadLabel(pm)
+          }
+
+          @Command
+          fun speak(''')
+          FIN
+          python3 -c "import yaml;s=yaml.safe_load(open('.github/workflows/apk-es.yml'))['jobs']['apk']['steps'];open('b.sh','w').write(s[3]['run']+'python3 cmd.py\n'+s[4]['run'])"
+          bash -e b.sh
+      - uses: actions/upload-artifact@v7
+        with: {path: ultron.apk, archive: false}
