@@ -1,0 +1,47 @@
+name: APK asistente
+on: workflow_dispatch
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 22}
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: 17}
+      - run: |
+          cat > asis.py << 'ASIS'
+          def t(f, a, b):
+              s = open(f, encoding='utf-8').read()
+              assert a in s, a
+              open(f, 'w', encoding='utf-8').write(s.replace(a, b, 1))
+          m = 'android/src-tauri/gen/android/app/src/main/'
+          t(m + 'AndroidManifest.xml', '</activity>', '<intent-filter><action android:name="android.intent.action.ASSIST"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity>')
+          t(m + 'java/com/ultron/phone/VoicePlugin.kt', '    override fun load(webView: WebView) {', r'''    private var web: WebView? = null
+
+              private fun escucharSiAsistente(i: Intent?, espera: Long) {
+                  if (i?.action != Intent.ACTION_ASSIST) return
+                  web?.postDelayed({
+                      web?.evaluateJavascript("(function f(n){var b=document.querySelector('.ph-core');if(!b){if(n>0)setTimeout(f,500,n-1)}else if(b.getAttribute('aria-label')=='Start talking')b.click()})(20)", null)
+                  }, espera)
+              }
+
+              override fun onNewIntent(intent: Intent) {
+                  escucharSiAsistente(intent, 600)
+              }
+
+              override fun load(webView: WebView) {
+                  web = webView
+                  escucharSiAsistente(activity.intent, 3000)''')
+          ASIS
+          cat > arma.py << 'ARMA'
+          import yaml
+          def paso(f, i):
+              return yaml.safe_load(open('.github/workflows/' + f, encoding='utf-8'))['jobs']['apk']['steps'][i]['run']
+          cmd = paso('apk-cmd.yml', 3).split('python3 -c')[0]
+          open('b.sh', 'w', encoding='utf-8').write(paso('apk-es.yml', 3) + cmd + 'python3 cmd.py\npython3 asis.py\n' + paso('apk-es.yml', 4))
+          ARMA
+          python3 arma.py
+          bash -e b.sh
+      - uses: actions/upload-artifact@v7
+        with: {path: ultron.apk, archive: false}
