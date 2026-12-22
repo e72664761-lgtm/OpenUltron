@@ -1,0 +1,59 @@
+name: APK en Español
+on: workflow_dispatch
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 22}
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: 17}
+      - name: Traducir
+        run: |
+          cat > es.py << 'FIN'
+          def t(f, pares):
+              s = open(f, encoding='utf-8').read()
+              for a, b in pares:
+                  assert a in s, a
+                  s = s.replace(a, b)
+              open(f, 'w', encoding='utf-8').write(s)
+          t('frontend/src/pages/UltronPage.tsx', [
+           ("lang: 'en-IN' |", "lang: 'es-MX' | 'en-IN' |"),
+           ("lang: 'en-IN',", "lang: 'es-MX',"),
+           ("s.lang === 'pt-BR'", "s.lang === 'es-MX' ? 'Always reply in Spanish.' : s.lang === 'pt-BR'"),
+           ("s.lang === 'hi-IN' ? language :", "s.lang === 'hi-IN' || s.lang === 'es-MX' ? language :"),
+           ("as Settings['lang'] })}>", "as Settings['lang'] })}><option value=\"es-MX\">Español</option>"),
+          ])
+          t('frontend/src/components/PhoneHud.tsx', [
+           ("'Plan my day', 'What’s in the news today?', 'Explain something new to me'", "'Organiza mi día', '¿Qué noticias hay hoy?', 'Enséñame algo nuevo'"),
+           ("Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}", "${h < 12 ? 'Buenos días' : h < 18 ? 'Buenas tardes' : 'Buenas noches'}"),
+           ("'Tap the core to talk'", "'Toca el centro para hablar'"),
+           ("'Listening'", "'Escuchando'"),
+           ("'Thinking on this phone. The first answer takes the longest.'", "'Pensando en este celular. La primera respuesta tarda más.'"),
+           ("'Thinking'", "'Pensando'"),
+           ("'Speaking'", "'Hablando'"),
+           ("Linked to your PC", "Conectado a tu PC"),
+           ("'Standalone'", "'Sin PC'"),
+           ("Ask about what you see", "Pregunta sobre lo que ves"),
+           ("'Ask about this' : 'Ask Ultron'", "'Pregunta sobre esto' : 'Pregunta a Ultron'"),
+           ("Your chats with Ultron show up here.", "Tus chats con Ultron aparecen aquí."),
+           ("activity: 'Activity', pc: 'My PC'", "activity: 'Actividad', pc: 'Mi PC'"),
+          ])
+          FIN
+          python3 es.py
+      - name: Compilar
+        run: |
+          rustup target add aarch64-linux-android
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'ndk;27.2.12479018'
+          export NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018
+          cd frontend
+          npm install -g npm@11.19.0
+          npm ci
+          npm run build:tauri
+          cd ../android
+          chmod +x src-tauri/gen/android/gradlew
+          ../frontend/node_modules/.bin/tauri android build --apk --debug --target aarch64
+          find src-tauri -name '*.apk' -exec cp {} ../ultron.apk \;
+      - uses: actions/upload-artifact@v7
+        with: {path: ultron.apk, archive: false}
